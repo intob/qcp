@@ -32,6 +32,21 @@ confirmed as intended and is documented instead.
 
 ## Fixed
 
+### `-evict` deleted a file rewritten since it was archived
+
+Found on 2026-12-26 by reading `qualifyBackups` (`evict.go`), and confirmed with
+the program on two scratch drives. It checked that every hot file was on the
+cold drive by name and that the two manifests agreed. A file written over on the
+hot drive after it was synced, such as an edit exported again, changes neither,
+so the hot copy was deleted and the cold drive kept the old version.
+
+Fixed: every file on every hot copy has to be the size of the cold one. A file
+rewritten at exactly the same size before `-evict` starts is still not noticed;
+`-verify` on the hot drive finds it.
+
+Regression test in `evict_test.go`, with the file rewritten on either of two hot
+drives. It fails with the check removed.
+
 ### `-evict` deleted files written after it had looked
 
 Found on 2026-12-26 by reading `runEvict` (`evict.go`). It listed each hot copy

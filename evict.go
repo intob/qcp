@@ -45,8 +45,8 @@ type evictPlan struct {
 // runEvict deletes missions from hot drives once cold copies are proven good.
 //
 // "Proven" means, for every cold copy relied on: every file on the hot copy is
-// listed in that cold copy's checksums.b3, every hot copy has a checksums.b3 of
-// its own, the two manifests agree wherever both mention a file, and — unless
+// on that cold copy at the same size and listed in its checksums.b3, every hot
+// copy has a checksums.b3 of its own, the two manifests agree wherever both mention a file, and — unless
 // quick is set — every file the manifest lists is re-read from the cold drive
 // and hashed. Nothing is deleted until every mission in the batch has cleared
 // that bar.
@@ -350,6 +350,23 @@ func qualifyBackups(cfg Config, yearStr, slug string, num int, targets []evictTa
 			sort.Strings(uncovered)
 			notes = append(notes, fmt.Sprintf("%s is missing %d file(s) present on the hot drive, first: %s",
 				bold(d.name()), len(uncovered), uncovered[0]))
+			continue
+		}
+
+		// The manifests only say what a file was when it was hashed. One written
+		// over since is on cold by name, and agreed on by both, and is not there.
+		var differ []string
+		for _, t := range targets {
+			for _, f := range t.files {
+				if sizes[f.rel] != f.size {
+					differ = append(differ, fmt.Sprintf("%s on %s", f.rel, t.vol))
+				}
+			}
+		}
+		if len(differ) > 0 {
+			sort.Strings(differ)
+			notes = append(notes, fmt.Sprintf("%s holds %d file(s) at another size than the hot drive, first: %s — run %s",
+				bold(d.name()), len(differ), differ[0], bold(fmt.Sprintf("-check %03d", num))))
 			continue
 		}
 

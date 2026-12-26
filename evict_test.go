@@ -228,7 +228,7 @@ func TestEvictStampsTheColdCopiesItVerifies(t *testing.T) {
 	for _, c := range []struct{ name, content, extra string }{
 		{"GOOD", "clip", ""},
 		{"EXTRA", "clip", "unrecorded.mp4"},
-		{"ROTTED", "clip but rotted", ""},
+		{"ROTTED", "cl1p", ""}, // the same size, so only reading it tells
 	} {
 		drive := filepath.Join(root, c.name)
 		writeMissionFile(t, drive, "2026", "001_A", "a.mp4", c.content)
@@ -351,5 +351,46 @@ func TestEvictCarriesAFlagSetSinceItWasChecked(t *testing.T) {
 	}
 	if len(got.Flags) != 1 || dirExists(hotDir) {
 		t.Errorf("the cold copy has %d flags, want 1; hot copy still there: %v", len(got.Flags), dirExists(hotDir))
+	}
+}
+
+// Every check was on names and on what the manifests say, and neither changes
+// when a file is written over. One re-exported on a hot drive after it was
+// archived passed them all, and its only copy was deleted.
+func TestQualifyBackupsRefusesAHotFileOfAnotherSize(t *testing.T) {
+	root := t.TempDir()
+	hotA, hotB, cold := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "cold")
+	for _, d := range []string{hotA, hotB, cold} {
+		writeMissionFile(t, d, "2026", "001_A", "edit.mov", "first cut")
+		writeMissionFile(t, d, "2026", "001_A", "checksums.b3", b3("first cut")+"  edit.mov\n")
+	}
+	cfg := Config{Drives: []DriveConfig{
+		{Volume: "A", Path: hotA, Role: "hot"},
+		{Volume: "B", Path: hotB, Role: "hot"},
+		{Volume: "COLD", Path: cold, Role: "cold"},
+	}}
+	qualify := func() ([]evictBackup, []string) {
+		var targets []evictTarget
+		for _, d := range cfg.Drives[:2] {
+			dir := filepath.Join(d.Path, "2026", "001_A")
+			files, size, _, err := missionFiles(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			targets = append(targets, evictTarget{d.name(), dir, files, size})
+		}
+		return qualifyBackups(cfg, "2026", "001_A", 1, targets, 1)
+	}
+	if backups, notes := qualify(); len(backups) != 1 {
+		t.Fatalf("copies that are the same do not qualify: %v", notes)
+	}
+	// on either hot drive: the other still matches the archive
+	for _, hot := range []string{hotA, hotB} {
+		writeMissionFile(t, hot, "2026", "001_A", "edit.mov", "a longer second cut")
+		backups, notes := qualify()
+		if len(backups) != 0 || !strings.Contains(strings.Join(notes, "\n"), "edit.mov") {
+			t.Errorf("rewritten on %s: %d backup(s) qualify, notes %v", filepath.Base(hot), len(backups), notes)
+		}
+		writeMissionFile(t, hot, "2026", "001_A", "edit.mov", "first cut")
 	}
 }
