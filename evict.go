@@ -143,26 +143,79 @@ func runEvict(cfg Config, missions []int, year int, from []string, minCopies int
 	var removed, failed int
 	fmt.Println()
 	for _, p := range plans {
-		if err := carryFlags(p); err != nil {
-			fmt.Printf("%s carrying flags for %s: %v %s\n", red("ERROR"), p.slug, err, dim("— not deleted"))
-			failed++
-			continue
-		}
-		for _, t := range p.targets {
-			if err := os.RemoveAll(t.dir); err != nil {
-				fmt.Printf("%s removing %s: %v\n", red("ERROR"), t.dir, err)
-				failed++
-				continue
-			}
-			fmt.Printf("%s %s %s\n", green("✓"), dim("removed"), t.dir)
-			freed += t.size
-			removed++
-		}
+		f, r, x := removeHot(p)
+		freed, removed, failed = freed+f, removed+r, failed+x
 	}
 	fmt.Printf("\n%s %s freed from %d location(s)\n", green("✓"), fmtSize(uint64(freed)), removed)
 	if failed > 0 || refused > 0 {
 		quit(1)
 	}
+}
+
+// removeHot deletes one mission's hot copies, once each has been looked at again.
+//
+// The plan was made before the cold copies were re-read, which can take hours,
+// and before the question was answered. An edit exported into the mission in
+// that time is on no cold drive, and a flag set in it is in no plan, and both
+// went with the directory. So a hot copy that holds anything the plan did not
+// see is kept, and the flags are read again before they are carried.
+func removeHot(p evictPlan) (freed int64, removed, failed int) {
+	flags, err := targetFlags(p.targets)
+	if err != nil {
+		fmt.Printf("%s reading flags for %s: %v %s\n", red("ERROR"), p.slug, err, dim("— not deleted"))
+		return 0, 0, 1
+	}
+	p.flags = flags
+	if err := carryFlags(p); err != nil {
+		fmt.Printf("%s carrying flags for %s: %v %s\n", red("ERROR"), p.slug, err, dim("— not deleted"))
+		return 0, 0, 1
+	}
+	for _, t := range p.targets {
+		changed, err := changedSince(t)
+		if err != nil {
+			fmt.Printf("%s scanning %s again: %v %s\n", red("ERROR"), t.dir, err, dim("— not deleted"))
+			failed++
+			continue
+		}
+		if len(changed) > 0 {
+			fmt.Printf("%s %s on %s: %d file(s) written since it was checked, first: %s %s\n",
+				red("ERROR"), p.slug, bold(t.vol), len(changed), changed[0],
+				dim("— not deleted; run -sync and -evict again"))
+			failed++
+			continue
+		}
+		if err := os.RemoveAll(t.dir); err != nil {
+			fmt.Printf("%s removing %s: %v\n", red("ERROR"), t.dir, err)
+			failed++
+			continue
+		}
+		fmt.Printf("%s %s %s\n", green("✓"), dim("removed"), t.dir)
+		freed += t.size
+		removed++
+	}
+	return freed, removed, failed
+}
+
+// changedSince lists the files on a hot copy that are not as they were when it
+// was scanned: new, or of another size or time. One that is gone is not listed,
+// since there is nothing left of it to lose.
+func changedSince(t evictTarget) ([]string, error) {
+	now, err := contentFiles(t.dir)
+	if err != nil {
+		return nil, err
+	}
+	then := make(map[string]fileEntry, len(t.files))
+	for _, f := range t.files {
+		then[f.rel] = f
+	}
+	var changed []string
+	for _, f := range now {
+		was, ok := then[f.rel]
+		if !ok || was.size != f.size || !was.mtime.Equal(f.mtime) {
+			changed = append(changed, f.rel)
+		}
+	}
+	return changed, nil
 }
 
 // targetFlags merges the flags across every hot copy about to be deleted.

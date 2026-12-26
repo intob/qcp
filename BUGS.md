@@ -32,6 +32,24 @@ confirmed as intended and is documented instead.
 
 ## Fixed
 
+### `-evict` deleted files written after it had looked
+
+Found on 2026-12-26 by reading `runEvict` (`evict.go`). It listed each hot copy
+when it made its plan, then asked, then re-read the cold copies, which can take
+hours, and then removed the whole hot directory without looking again. An edit
+exported into the mission in that time was on no cold drive and went with it. A
+flag set in that time was lost the same way, since the flags were read with the
+plan.
+
+Fixed: `removeHot` lists each hot copy again just before deleting it, and keeps
+one that holds a file that is new or of another size or time (`changedSince`).
+The flags are read again before they are carried. A file written in the moment
+between that look and the deletion is still lost.
+
+Regression tests in `evict_test.go`: a file added, one rewritten at another size
+and one at the same size each keep the hot copy, and a flag set late reaches the
+cold one.
+
 ### A copy was verified from memory, not from the drive it was written to
 
 Found on 2026-10-07 from `-check 40`, which reported `Untitled/923_0470.MXF`

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeMissionFile puts one file in a mission directory on a drive.
@@ -261,5 +262,94 @@ func TestEvictStampsTheColdCopiesItVerifies(t *testing.T) {
 		if got := lastVerified(dir(name)); !got.IsZero() {
 			t.Errorf("%s was stamped %v", name, got)
 		}
+	}
+}
+
+// The cold copies are re-read between the look at the hot copy and its
+// deletion, which can take hours. Whatever was written to the hot copy in that
+// time was on no cold drive, and went with the directory.
+func TestEvictKeepsAHotCopyThatChangedSinceItWasChecked(t *testing.T) {
+	const slug = "001_A"
+	manifest := b3("clip") + "  a.mp4\n"
+	for _, c := range []struct {
+		name    string
+		meddle  func(t *testing.T, dir string)
+		deleted bool
+	}{
+		{"untouched", func(*testing.T, string) {}, true},
+		{"a file added", func(t *testing.T, dir string) {
+			writeMissionFile(t, dir, "Exports", ".", "edit.mov", "new")
+		}, false},
+		{"a file rewritten at another size", func(t *testing.T, dir string) {
+			writeMissionFile(t, dir, ".", ".", "a.mp4", "clip, regraded")
+		}, false},
+		{"a file rewritten at the same size", func(t *testing.T, dir string) {
+			writeMissionFile(t, dir, ".", ".", "a.mp4", "CLIP")
+			later := time.Now().Add(time.Minute)
+			if err := os.Chtimes(filepath.Join(dir, "a.mp4"), later, later); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a file taken away", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "a.mp4")); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"junk added", func(t *testing.T, dir string) {
+			writeMissionFile(t, dir, ".", ".", ".DS_Store", "x")
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			hot := t.TempDir()
+			writeMissionFile(t, hot, "2026", slug, "a.mp4", "clip")
+			writeMissionFile(t, hot, "2026", slug, "checksums.b3", manifest)
+			dir := filepath.Join(hot, "2026", slug)
+			files, size, _, err := missionFiles(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := evictPlan{num: 1, slug: slug, targets: []evictTarget{{"HOT", dir, files, size}}}
+
+			c.meddle(t, dir)
+			var removed, failed int
+			out := captureStdout(t, func() { _, removed, failed = removeHot(plan) })
+
+			if got := !dirExists(dir); got != c.deleted {
+				t.Errorf("deleted = %v, want %v\n%s", got, c.deleted, out)
+			}
+			if (removed == 1) != c.deleted || (failed == 1) == c.deleted {
+				t.Errorf("removed %d, failed %d, want deleted = %v", removed, failed, c.deleted)
+			}
+		})
+	}
+}
+
+// A flag set while the cold copies are re-read has to reach them too.
+func TestEvictCarriesAFlagSetSinceItWasChecked(t *testing.T) {
+	hot, cold := t.TempDir(), t.TempDir()
+	const slug = "001_A"
+	for _, base := range []string{hot, cold} {
+		writeMissionFile(t, base, "2026", slug, "a.mp4", "clip")
+	}
+	hotDir, coldDir := filepath.Join(hot, "2026", slug), filepath.Join(cold, "2026", slug)
+	files, size, _, err := missionFiles(hotDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := evictPlan{num: 1, slug: slug, targets: []evictTarget{{"HOT", hotDir, files, size}}, backups: []evictBackup{{vol: "COLD", dir: coldDir}}}
+
+	if err := writeMissionFlags(hotDir, missionFlags{Version: 1, Flags: map[string]clipFlag{
+		"a.mp4": {Colour: flagColour, At: "2026-08-25T12:00:00Z"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	captureStdout(t, func() { removeHot(plan) })
+
+	got, err := readMissionFlags(coldDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Flags) != 1 || dirExists(hotDir) {
+		t.Errorf("the cold copy has %d flags, want 1; hot copy still there: %v", len(got.Flags), dirExists(hotDir))
 	}
 }

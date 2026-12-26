@@ -11,11 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type fileEntry struct {
-	rel  string
-	size int64
+	rel   string
+	size  int64
+	mtime time.Time
 }
 
 type op struct {
@@ -116,7 +118,7 @@ func findFiles(root string) ([]fileEntry, error) {
 		if err != nil {
 			return err
 		}
-		files = append(files, fileEntry{rel: rel, size: info.Size()})
+		files = append(files, fileEntry{rel: rel, size: info.Size(), mtime: info.ModTime()})
 		return nil
 	})
 	return files, err

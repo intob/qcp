@@ -211,8 +211,8 @@ func TestCheckReportsAFileOfTheWrongSize(t *testing.T) {
 }
 
 func TestPlanCopy(t *testing.T) {
-	src := []fileEntry{{"same", 5}, {"gone", 3}, {"short", 10}}
-	dst := []fileEntry{{"same", 5}, {"short", 4}, {"extra", 1}}
+	src := []fileEntry{{rel: "same", size: 5}, {rel: "gone", size: 3}, {rel: "short", size: 10}}
+	dst := []fileEntry{{rel: "same", size: 5}, {rel: "short", size: 4}, {rel: "extra", size: 1}}
 	missing, conflicts := planCopy(src, dst)
 	if len(missing) != 1 || missing[0].rel != "gone" {
 		t.Errorf("missing = %v", missing)
