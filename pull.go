@@ -505,11 +505,21 @@ func printTransferPlan(verb string, sources []transferSource, dstVols []string, 
 
 // watchInterrupt cancels ctx on SIGINT, then offers to remove the directories
 // this run created before exiting.
-func watchInterrupt(ctx context.Context, cancel context.CancelFunc, newDirs []string) {
+//
+// The returned func ends the watch, and has to be called once the run is done
+// if the process goes on: a handler left behind offers up directories that are
+// finished. If an interrupt is already being dealt with it does not return,
+// since the handler is about to end the process.
+func watchInterrupt(ctx context.Context, cancel context.CancelFunc, newDirs []string) (done func()) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
+	ended := make(chan struct{})
 	go func() {
-		<-sigCh
+		select {
+		case <-sigCh:
+		case ended <- struct{}{}:
+			return
+		}
 		signal.Stop(sigCh)
 		cancel()
 		time.Sleep(150 * time.Millisecond)
@@ -525,4 +535,8 @@ func watchInterrupt(ctx context.Context, cancel context.CancelFunc, newDirs []st
 		}
 		quit(130)
 	}()
+	return func() {
+		<-ended
+		signal.Stop(sigCh)
+	}
 }

@@ -30,6 +30,14 @@ func exists(path string) bool {
 	return err == nil
 }
 
+// failing ends the process as main does, for a command that says it failed
+// rather than exiting itself.
+func failing(ok bool) {
+	if !ok {
+		os.Exit(1)
+	}
+}
+
 // syncFixture is a hot drive holding mission 001_A and an empty cold drive.
 func syncFixture(root string) (cfg Config, hotDir, coldDir string) {
 	hot := filepath.Join(root, "hot")
@@ -57,7 +65,7 @@ func TestSyncRefusesASourceThatNoLongerMatchesItsManifest(t *testing.T) {
 		os.MkdirAll(filepath.Join(root, "cold", "2026"), 0o755)
 	}
 
-	code, out := inSubprocess(t, root, func() { runSync(cfg, 2026, true) })
+	code, out := inSubprocess(t, root, func() { failing(runSync(cfg, 2026, true)) })
 
 	if code == 0 {
 		t.Errorf("sync succeeded over a source that does not match its manifest\n%s", out)
@@ -88,7 +96,7 @@ func TestSyncVerifiesWhatCopiedWhenSomethingElseFailed(t *testing.T) {
 		os.MkdirAll(filepath.Join(root, "cold", "2026"), 0o755)
 	}
 
-	code, out := inSubprocess(t, root, func() { runSync(cfg, 2026, true) })
+	code, out := inSubprocess(t, root, func() { failing(runSync(cfg, 2026, true)) })
 
 	if code == 0 {
 		t.Errorf("sync succeeded with a file it could not read\n%s", out)
@@ -107,7 +115,7 @@ func TestTransfersRefuseASourceThatNoLongerMatchesItsManifest(t *testing.T) {
 		run              func(Config)
 	}{
 		{"copy", "hot", "hot", func(cfg Config) { runCopy(cfg, []int{1}, 2026, "", []string{"DST"}, true) }},
-		{"replicate", "cold", "cold", func(cfg Config) { runReplicate(cfg, 2026, true) }},
+		{"replicate", "cold", "cold", func(cfg Config) { failing(runReplicate(cfg, 2026, true)) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -50,6 +50,43 @@ Regression tests in `evict_test.go`: a file added, one rewritten at another size
 and one at the same size each keep the hot copy, and a flag set late reaches the
 cold one.
 
+### An interrupt during `-year all` offered to delete the years already done
+
+Found on 2026-12-26, with the three below, by reading `runSync` (`sync.go`).
+`-sync` and `-replicate` each set a handler that offers to delete the directories
+the run made, and never took it down. With `-year all` every finished year left
+one, so an interrupt during a later year reached them all, and a "y" to "delete
+partial sync dirs" deleted cold copies that had been synced and verified.
+
+Fixed: `watchInterrupt` returns a func that ends the watch, which `transfer`
+calls once its checksums are written.
+
+### `-sync` copied over a year it could not list
+
+A cold drive whose year directory could not be listed was taken for one with no
+missions. Every mission was then copied whole, over the files that were there
+and with none of the size check that leaves a differing file alone. `-replicate`
+did the same.
+
+Fixed: `scanYear` returns the error, and the drive is left out and the run fails.
+
+### `-sync` succeeded over missions it had left out
+
+A mission that differed between two hot drives, one that could not be read on
+either side, and a manifest that could not be written were each reported in a
+line, and then the run said "all drives are in sync" and exited 0. `-replicate`
+did the same for the last two. All of them fail the run now, once the rest is
+synced.
+
+### One bad file stopped every year after it
+
+A failed copy or verification ended the process from inside `runSync`, so `-sync
+-year all` never reached the remaining years, though `runSyncAll` was written to
+go on. `runReplicate` did too. Both now return the failure.
+
+Their copy and verify phases were the same 170 lines twice. They are one now, in
+`transfer.go`. Regression tests for these four in `sync_test.go`.
+
 ### A copy was verified from memory, not from the drive it was written to
 
 Found on 2026-10-07 from `-check 40`, which reported `Untitled/923_0470.MXF`

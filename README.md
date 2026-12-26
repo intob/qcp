@@ -149,7 +149,7 @@ qcp -evict 42-48 -copies 2            # require two verified cold copies
 qcp -evict 42 -from LAPTOP            # only from one hot drive
 ```
 
-`-sync` copies from hot drives to cold drives — only cold drives whose `year_from`/`year_to` range covers the target year receive data. Cross-checks file manifests across hot drives before copying; conflicts are reported and skipped. Partial missions are handled: only missing files are copied, so it's safe to run again after adding files to an existing mission (e.g. edit exports).
+`-sync` copies from hot drives to cold drives — only cold drives whose `year_from`/`year_to` range covers the target year receive data. Cross-checks file manifests across hot drives before copying. A mission that differs between two of them, or a mission or year that cannot be read, is named and left out; the rest is synced, and the run exits non-zero. With `-year all`, a year that fails does not stop the others. Partial missions are handled: only missing files are copied, so it's safe to run again after adding files to an existing mission (e.g. edit exports).
 
 `-replicate` copies missions between cold drives. Any mounted cold drive with the data is a valid source — the one holding the most of a given mission is the one it is read from, so a drive that is itself short of a file gets it filled in rather than defining the mission; only cold drives scoped for the year are destinations. Use this to populate a second cold drive from an existing one, or to catch up a drive that wasn't present during `-sync`.
 
